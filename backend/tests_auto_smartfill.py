@@ -164,5 +164,31 @@ chk("the gate is a THREADING semaphore (an asyncio one cannot gate threads)",
 chk("the stop signal is thread-safe", "threading.Event" in src, True)
 
 print()
+# ── Fit before richness: revenue size leads the queue (30 Nov 2026) ──
+from main import _presmartfill_size_rank
+_g = {"source": "Upload: Gain_x.xlsx", "website": "a.com", "employees": 40, "revenue_y1_date": "FY2025 (Gain, reported)"}
+chk("1M to 5M ranks 3 (lower edge)", _presmartfill_size_rank({**_g, "revenue_y1": 1_000_000}), 3)
+chk("1M to 5M ranks 3 (upper edge)", _presmartfill_size_rank({**_g, "revenue_y1": 5_000_000}), 3)
+chk("5.5M ranks 2", _presmartfill_size_rank({**_g, "revenue_y1": 5_500_000}), 2)
+chk("under 1M ranks 2", _presmartfill_size_rank({**_g, "revenue_y1": 600_000}), 2)
+chk("6M to 10M ranks 2", _presmartfill_size_rank({**_g, "revenue_y1": 8_000_000}), 2)
+chk("no revenue on record ranks 1 (unknown is not a failure)", _presmartfill_size_rank(_g), 1)
+chk("over 10M ranks 0", _presmartfill_size_rank({**_g, "revenue_y1": 25_000_000}), 0)
+chk("a 1M to 5M Gain row precedes a richer 25M one, whatever the alphabet says",
+      order(*[{**_g, "name": "Aardvark", "revenue_y1": 25_000_000, "description": "x" * 300},
+              {**_g, "name": "Zebra", "revenue_y1": 4_000_000}]), ["Zebra", "Aardvark"])
+
+from main import _says_software, _presmartfill_revenue_m
+chk("revenue reader: Gain figure in GBP M", _presmartfill_revenue_m({**_g, "revenue_y1": 3_400_000}), 3.4)
+chk("revenue reader: nothing on record is None, never 0", _presmartfill_revenue_m(_g), None)
+chk("'SaaS' in the sector is software", _says_software({"sector": "Vertical SaaS"}), True)
+chk("software in the description counts", _says_software({"sector": "Business Services", "description": "Workflow software for law firms"}), True)
+chk("'Cloudbusters' is not cloud (whole word)", _says_software({"sector": "Cloudbusters", "description": "Window cleaning"}), False)
+chk("broad 'digital' alone is not software", _says_software({"sector": "Digital marketing agency"}), False)
+import inspect as _i
+_src = _i.getsource(main.smartfill_auto_run) if "main" in dir() else _i.getsource(__import__("main").smartfill_auto_run)
+chk("dry run returns before any SmartFill is started", _src.index("if dry_run:") < _src.index("processed, failed = [], []"), True)
+chk("a filtered run is scoped: daily cap, not the nightly target", "scoped = bool(source_prefix or rev_max > 0 or software)" in _src, True)
+
 print(f"{fails} FAILURES" if fails else "ALL PASS")
 sys.exit(1 if fails else 0)

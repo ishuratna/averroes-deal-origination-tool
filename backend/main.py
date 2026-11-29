@@ -3404,7 +3404,68 @@ def _auto_smartfill_rank(c: dict) -> tuple:
         score += 2          # Inven export: curated, rich starting point
     elif any(k in src for k in ("conference", "saastock", "event")):
         score += 1          # someone met them or they showed up somewhere real
-    return (-score, (c.get("name") or "").lower())
+    return (-_presmartfill_size_rank(c), -score, (c.get("name") or "").lower())
+
+
+# The queue's own front-of-line window (Ishu, 30 Nov 2026: "let's say 1 to 5
+# million"). It orders the SmartFill queue ONLY. The fit score keeps its own
+# 2M to 6M sweet spot (FIT_WEIGHTS, doctrine 4ag): what to research first and
+# how a researched company scores are two different questions.
+QUEUE_FIRST_MIN_M = 1.0
+QUEUE_FIRST_MAX_M = 5.0
+
+
+def _presmartfill_revenue_m(c: dict):
+    """Revenue in GBP M from the RECORD, zero AI: Companies House filed, then
+    a recorded figure (Gain, Inven, PitchBook), then a stored estimate. None
+    when the row holds no figure. The one reader for the queue's rank and its
+    revenue filter, so the two can never disagree about a row."""
+    from ai.scoring import filed_revenue_m, recorded_revenue_m
+    try:
+        found = filed_revenue_m(c) or recorded_revenue_m(c)
+        rev = found["rev_m"] if found else None
+        if rev is None and c.get("revenue_estimate_m"):
+            rev = float(c["revenue_estimate_m"])
+    except (TypeError, ValueError):
+        return None
+    return rev if rev and rev > 0 else None
+
+
+# An EXPLICIT software word, whole-word ("platform" inside "platformer" and
+# "cloud" inside "Cloudbusters Ltd" are not signals). Stricter than the hard
+# filter's broad tech keywords, which pass "digital", "data" and "tech".
+_SOFTWARE_WORDS = re.compile(
+    r"\b(saas|software|b2b|platform|cloud|api|apis|fintech|regtech|insurtech|proptech|"
+    r"legaltech|healthtech|edtech|martech|adtech|hrtech|govtech|cybersecurity|cyber security|"
+    r"devops|erp|crm|subscription)\b", re.I)
+
+
+def _says_software(c: dict) -> bool:
+    """The row's own words call it software: sector, keywords, verticals,
+    industry or description. B2B versus consumer cannot be told reliably from
+    stored text; SmartFill's business-fit read is what judges that."""
+    blob = " ".join(str(c.get(k) or "") for k in
+                    ("sector", "keywords", "verticals", "industry_group", "emerging_spaces", "description"))
+    return bool(_SOFTWARE_WORDS.search(blob))
+
+
+def _presmartfill_size_rank(c: dict) -> int:
+    """FIT BEFORE RICHNESS (Ishu, 30 Nov 2026: "exhaust the Gain list with
+    highest fits, based on whatever info we have"). Nearly every Gain row has
+    revenue, headcount and a website, so the richness score tied across the
+    whole export and the queue was in effect alphabetical. Revenue is the one
+    fit fact a Gain row states before any AI, so it leads:
+      3  GBP 1M to 5M (QUEUE_FIRST_MIN_M / MAX_M)
+      2  any other revenue the size dimension still scores (under 1M, 5M to 10M)
+      1  no revenue figure on the record (unknown is not a failure)
+      0  over 10M (the size dimension scores it zero)"""
+    from ai.scoring import _revenue_size_score
+    rev = _presmartfill_revenue_m(c)
+    if rev is None:
+        return 1
+    if QUEUE_FIRST_MIN_M <= rev <= QUEUE_FIRST_MAX_M:
+        return 3
+    return 2 if _revenue_size_score(rev) > 0 else 0
 
 
 # PATH SHAPE MATTERS. This was "/smartfill/auto-run" — one segment under
@@ -3421,7 +3482,11 @@ def _auto_smartfill_rank(c: dict) -> tuple:
 async def smartfill_auto_run(request: Request,
                              source_prefix: str = Query("", description="Scope the tick to rows whose source starts with this (a terminal run for one source, e.g. 'EY Entrepreneur Of The Year'). Bypasses the nightly pause and target; the daily cap still applies."),
                              batch: int = Query(0, description="Companies this tick (default AUTO_SMARTFILL_BATCH). Keep a tick under the service timeout: 5 at concurrency 5 is one wave."),
-                             unscored: int = Query(0, description="1 = also re-run rows already SmartFilled that sit Qualified with NO fit score (the 26-28 Oct bulk-gate fault); needs source_prefix.")):
+                             unscored: int = Query(0, description="1 = also re-run rows already SmartFilled that sit Qualified with NO fit score (the 26-28 Oct bulk-gate fault); needs source_prefix."),
+                             rev_min: float = Query(0, description="GBP M. With rev_max: only rows WITH a revenue figure on the record inside [rev_min, rev_max]. No figure = not in this run."),
+                             rev_max: float = Query(0, description="GBP M. 0 = no revenue filter."),
+                             software: int = Query(0, description="1 = only rows whose own sector / keywords / description say software (whole-word)."),
+                             dry_run: int = Query(0, description="1 = count the queue and list its head; SmartFills nothing, spends nothing.")):
     """One tick of the nightly bulk SmartFill. Token-gated (Cloud Scheduler
     cannot hold a browser session).
 
@@ -3438,20 +3503,26 @@ async def smartfill_auto_run(request: Request,
     """
     _require_token(request)
     source_prefix = (source_prefix or "").strip()
+    # A FILTERED RUN (Ishu, 30 Nov 2026: "for which we have revenue data ... 1
+    # to 5 million ... software / B2B SaaS ... UK, Ireland, let's only push
+    # those") is a person asking, exactly like a source-scoped one: the pause
+    # and the nightly target step aside, the hard daily cap does not.
+    scoped = bool(source_prefix or rev_max > 0 or software)
     # THE KILL SWITCH (Ishu, 9 Oct 2026: AI budget exceeded, enough Qualified
     # companies on hand). Read at REQUEST time, never cached at import, so a
     # Cloud Run env change takes effect on the next tick without a deploy.
     # Manual SmartFill / SmartEnrich from a card are untouched: a person
     # asking is the whole point. The queue is derived from the rows, so
     # nothing is lost while paused; flip the env back to resume.
-    if not source_prefix and os.getenv("AUTO_SMARTFILL_ENABLED", "1").strip().lower() in ("0", "false", "no", "off"):
+    if not scoped and not dry_run and os.getenv("AUTO_SMARTFILL_ENABLED", "1").strip().lower() in ("0", "false", "no", "off"):
         return {"status": "Paused", "message": "Nightly bulk SmartFill is switched off (AUTO_SMARTFILL_ENABLED=0). "
                                                "Manual SmartFill and SmartEnrich still work. Nothing was spent."}
     used = bq_handler.count_smartfills_today()
-    remaining = (DAILY_SMARTFILL_CAP if source_prefix else AUTO_SMARTFILL_TARGET) - used
-    if remaining <= 0:
-        return {"status": "Done", "used_today": used, "target": AUTO_SMARTFILL_TARGET,
-                "message": f"Daily target of {AUTO_SMARTFILL_TARGET} already met ({used} run today). Nothing to do."}
+    day_target = DAILY_SMARTFILL_CAP if scoped else AUTO_SMARTFILL_TARGET
+    remaining = day_target - used
+    if remaining <= 0 and not dry_run:
+        return {"status": "Done", "used_today": used, "target": day_target,
+                "message": f"Daily target of {day_target} already met ({used} run today). Nothing to do."}
 
     # Same eligibility as the manual bulk button: never-SmartFilled, passes all
     # three hard filters on stored data, not hidden. ZERO AI spent choosing.
@@ -3473,8 +3544,23 @@ async def smartfill_auto_run(request: Request,
                 continue
             if qual.get("size_qualified") is False:
                 continue
+        if rev_max > 0:
+            rev = _presmartfill_revenue_m(c)
+            if rev is None or not (rev_min <= rev <= rev_max):
+                continue
+        if software and not _says_software(c):
+            continue
         eligible.append(c)
     eligible.sort(key=_auto_smartfill_rank)
+
+    if dry_run:
+        return {"status": "DryRun", "backlog": len(eligible), "used_today": used,
+                "target": day_target, "would_run_today": max(0, min(len(eligible), remaining)),
+                "filters": {"source_prefix": source_prefix, "rev_min": rev_min, "rev_max": rev_max, "software": bool(software)},
+                "queue_head": [{"name": c.get("name"), "source": c.get("source"), "sector": c.get("sector"),
+                                "revenue_m": round(_presmartfill_revenue_m(c) or 0, 2) or None,
+                                "country": c.get("hq_country") or c.get("region")} for c in eligible[:25]],
+                "message": f"{len(eligible)} companies match. Nothing was run, nothing was spent."}
 
     batch = [c["name"] for c in eligible[:min(batch or AUTO_SMARTFILL_BATCH, remaining)]]
     processed, failed = [], []
@@ -3521,14 +3607,14 @@ async def smartfill_auto_run(request: Request,
     return {
         "status": "Success",
         "used_today_before": used,
-        "target": DAILY_SMARTFILL_CAP if source_prefix else AUTO_SMARTFILL_TARGET,
+        "target": day_target,
         "source_prefix": source_prefix,
         "backlog": len(eligible),
         "remaining_after": max(0, len(eligible) - len(processed)),
         "processed": processed,
         "failed": failed,
         "message": (f"Processed {len(processed)} of a {len(eligible)}-company backlog "
-                    f"({used + len(processed)}/{AUTO_SMARTFILL_TARGET} today, manual runs included)."),
+                    f"({used + len(processed)}/{day_target} today, manual runs included)."),
     }
 
 
