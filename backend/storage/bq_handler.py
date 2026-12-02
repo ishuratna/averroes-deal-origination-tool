@@ -1510,6 +1510,47 @@ class BigQueryHandler:
             logger.error(f"genuine_reply_names failed: {e}")
             return set()
 
+    def prior_sends_to(self, address: str) -> Dict:
+        """How many times we have ever emailed this ADDRESS, across every
+        company row: {"count", "last_sent"}. Feeds the repeat blocker
+        (outreach_service.repeat_outreach_block).
+
+        Two sources, because each alone has a blind spot. email_log is the
+        mailbox's own record (the sync files every outbound message from All
+        Mail), so it sees sends made from an inbox and sends made under
+        another row's name, but only after the next sync. The targets row is
+        stamped by the send itself, so it covers the hours before that sync.
+        A row pulled back by the delivery check has its stamp cleared, so a
+        send that never left is not counted."""
+        addr = (address or "").strip().lower()
+        if not addr or "@" not in addr:
+            return {"count": 0, "last_sent": ""}
+        log = f"{self.project_id}.{self.dataset_id}.email_log"
+        # Straight to the client, NOT _run_query: that helper swallows errors
+        # and returns [], which here would read as "never emailed" and wave
+        # the send through. A failed check must raise so the send is refused.
+        job = self.client.query(f"""
+            SELECT
+              (SELECT COUNT(*) FROM `{log}`
+                WHERE direction = 'sent' AND LOWER(counterparty_email) = @a) AS logged,
+              (SELECT CAST(MAX(sent_at) AS STRING) FROM `{log}`
+                WHERE direction = 'sent' AND LOWER(counterparty_email) = @a) AS last_logged,
+              (SELECT COUNT(*) FROM `{self.table_id}`
+                WHERE outreach_sent_at IS NOT NULL AND LOWER(outreach_draft_to) = @a
+                  AND IFNULL(source, '') != 'Internal Test') AS stamped,
+              (SELECT CAST(MAX(outreach_sent_at) AS STRING) FROM `{self.table_id}`
+                WHERE outreach_sent_at IS NOT NULL AND LOWER(outreach_draft_to) = @a
+                  AND IFNULL(source, '') != 'Internal Test') AS last_stamped
+        """, job_config=bigquery.QueryJobConfig(
+            query_parameters=[bigquery.ScalarQueryParameter("a", "STRING", addr)]))
+        rows = [dict(x) for x in job.result()]
+        if not rows:
+            raise RuntimeError("repeat check returned no row")
+        r = rows[0]
+        logged, stamped = int(r.get("logged") or 0), int(r.get("stamped") or 0)
+        return {"count": max(logged, stamped),
+                "last_sent": max(str(r.get("last_logged") or ""), str(r.get("last_stamped") or ""))}
+
     def pull_back_undelivered(self, name: str, reason: str, dead_address: str = "",
                               kind: str = "bounced") -> bool:
         """Return a company to Qualified because the outreach never reached anyone.

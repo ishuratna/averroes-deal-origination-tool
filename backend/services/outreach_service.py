@@ -224,7 +224,7 @@ def draft_followup_email(company_data: Dict) -> Dict[str, str]:
         subject = original_subject if original_subject.lower().startswith("re:") \
             else f"Re: {original_subject}"
     else:
-        subject = f"Averroes Capital, {company}"
+        subject = f"Re: Averroes Capital, {company}"   # a follow-up is always a reply (repeat blocker)
 
     # Wording revised by Ishu, 22 Sep 2026: "follow up on", "private equity",
     # and a first-name sign-off ("Best,\nBeatrice") above the appended
@@ -997,6 +997,36 @@ def send_email(to: str, subject: str, body: str,
     except Exception as e:
         logger.error(f"Email send failed: {e}")
         return {"status": "error", "detail": str(e)}
+
+
+def repeat_outreach_block(to: str, subject: str, prior_sends: int, last_sent: str = "",
+                          is_test: bool = False) -> str:
+    """THE REPEAT BLOCKER (Ishu, 2 Dec 2026: "make sure an outreach email is
+    not sent to the same person over and over ... add a blocker"). BeMyEye's
+    founder received the first outreach four times in two weeks, the last
+    five hours after Bea had asked him for meeting slots.
+
+    PURE. Returns the refusal message, or "" when the send may go.
+
+    The rule is about the PERSON, not the row: a FRESH email (a subject that
+    does not start "Re:") is refused when we have ever emailed that address
+    before, whichever company row is asking and whatever stage it is in. That
+    is what catches a duplicate row, a stale queue item or a wrong name, none
+    of which a per-company check can see.
+
+    What still goes: the one follow-up, a reply from the Responded column and
+    a blank compose all carry "Re:" and continue the thread, so they pass; a
+    corrected address after a bounce is a different address; the Internal
+    Test row is exempt (its recipient is forced, and the loop must be
+    testable from any state)."""
+    if is_test or prior_sends <= 0:
+        return ""
+    if (subject or "").strip().lower().startswith("re:"):
+        return ""
+    when = f" (last on {str(last_sent)[:10]})" if last_sent else ""
+    return (f"Blocked: {to} has already been emailed {prior_sends} time"
+            f"{'s' if prior_sends != 1 else ''}{when}. A first outreach is never sent to the same "
+            f"person twice. To write to them again, reply in the existing thread (subject starting 'Re:').")
 
 
 def _fallback_template(company_data: Dict) -> Dict[str, str]:

@@ -25,7 +25,7 @@ from storage.gcs_handler import GCSHandler
 from storage.bq_handler import BigQueryHandler
 from services.excel_service import parse_proprietary_excel
 from services.pitchbook_service import parse_pitchbook_excel
-from services.outreach_service import draft_outreach_email, send_email
+from services.outreach_service import draft_outreach_email, send_email, repeat_outreach_block
 from ai.criteria import (
     AverroesPhilosophy, evaluate_target, generate_analysis_prompt,
     qualify_company, qualify_company_with_gemini,
@@ -4713,6 +4713,23 @@ async def send_outreach(req: OutreachSendRequest):
         except Exception:
             pass
     req.to = to_addr
+
+    # THE REPEAT BLOCKER, before anything leaves. Keyed on the ADDRESS, never
+    # on the company name, so it holds when the name is missing, wrong or a
+    # duplicate row. If the history cannot be read the send is REFUSED: an
+    # unsent email costs a click, a fourth copy to a founder costs the deal.
+    is_test_row = stored.get("source") == "Internal Test" or to_addr == TEST_RECIPIENT
+    if not is_test_row and not (req.subject or "").strip().lower().startswith("re:"):
+        try:
+            prior = bq_handler.prior_sends_to(to_addr)
+        except Exception as e:
+            logger.error(f"[Send] repeat check failed for {to_addr}: {e}")
+            raise HTTPException(status_code=503, detail="Could not check whether this person has already been "
+                                                        "emailed, so nothing was sent. Try again in a moment.")
+        blocked = repeat_outreach_block(to_addr, req.subject, prior["count"], prior["last_sent"])
+        if blocked:
+            logger.warning(f"[Send] {blocked} (company: {req.company_name})")
+            raise HTTPException(status_code=409, detail=blocked)
 
     # THREADING. A "Re:" subject signals this send continues the existing
     # conversation, so it must carry In-Reply-To/References with the thread's

@@ -10,6 +10,7 @@ entry here, dated with the commit date.
 
 # (date YYYY-MM-DD, one line a non-engineer understands)
 TOOL_UPDATES = [
+    ("2026-12-02", "A first outreach email can no longer be sent to the same person twice. Before anything leaves, the tool checks whether that address has ever been emailed, under any company, and refuses a fresh email if so, saying when the last one went. Follow-ups and replies in the existing thread still send as normal. (A founder mid-conversation had received the first email four times.)"),
     ("2026-11-30", "A SmartFill run can now be restricted from the terminal to companies that already have a revenue figure inside a chosen range and whose own record says software, UK and Ireland only as always. A dry run counts the matching companies and lists the first 25 before anything is spent."),
     ("2026-11-30", "The bulk SmartFill queue now runs best fit first, not most complete first. Revenue between GBP 1M and 5M goes to the front, then under 1M and 5M to 10M, then companies with no revenue on record, and over 10M last. Before, nearly every Gain row tied on completeness and the queue ran in alphabetical order."),
     ("2026-11-05", "The outreach pop-up now shows the company exactly as its Pipeline card does, above the email: name, sector and city, the band and fit badges, owner, and the Revenue / EBITDA / Team row. One shared block renders both the card and the pop-up, so they can never differ."),
