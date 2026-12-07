@@ -10,6 +10,7 @@ entry here, dated with the commit date.
 
 # (date YYYY-MM-DD, one line a non-engineer understands)
 TOOL_UPDATES = [
+    ("2026-12-08", "The Pipeline page is cleaner: the row of stage counts, the Universe / Pipeline / Showing chips and the B2B SaaS / Ownership / Growth filter bar above the board are gone. The board starts straight under the header; search is still there."),
     ("2026-12-08", "A company whose first email failed is now marked on its card. The button turns red and reads 'Bounced, send again' or 'Not delivered, send again', and hovering says what happened and which address died, so a failed send no longer looks like a company nobody has tried."),
     ("2026-12-08", "Fixed: a company whose first email bounced and was moved back to Qualified showed a Follow up button, because the bounced send still counted as one email sent. A Qualified company now always shows Outreach (a first email to a new address), never Follow up."),
     ("2026-12-02", "A first outreach email can no longer be sent to the same person twice. Before anything leaves, the tool checks whether that address has ever been emailed, under any company, and refuses a fresh email if so, saying when the last one went. Follow-ups and replies in the existing thread still send as normal. (A founder mid-conversation had received the first email four times.)"),
