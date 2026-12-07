@@ -156,6 +156,8 @@ export interface CompanyTarget {
   outreach_draft_body?: string;
   outreach_draft_to?: string;
   outreach_drafted_at?: string;
+  delivery_status?: string;   // 'delivered' | 'bounced' | 'not_sent' (delivery check)
+  bounced_email?: string;     // the dead address, kept on record
   outreach_sent_at?: string;
   last_reply_at?: string;
   // DERIVED server-side from email_log on every pipeline/universe/profile

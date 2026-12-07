@@ -1986,6 +1986,7 @@ function UniverseInner() {
            action. Once followed up the button flips to the green .sent look. */
         .outreach-btn.followup { border-color: #d97706; color: #d97706; background: #fffbeb; }
         .outreach-btn.followup:hover { background: #fef3c7; }
+        .outreach-btn.resend { border-color: #dc2626; color: #b91c1c; background: #fef2f2; }
         .smartfill-btn:hover:not(:disabled) { background: #2563eb; color: white; }
         .smartfill-btn.filling { opacity: 0.4; cursor: wait; }
         .outreach-btn { background: transparent; border: 1px solid #d97706; color: #d97706; padding: 0.3rem 0.65rem; border-radius: 4px; font-size: 0.68rem; font-weight: 700; cursor: pointer; }

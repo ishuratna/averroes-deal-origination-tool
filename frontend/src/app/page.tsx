@@ -1311,6 +1311,7 @@ function HomeInner() {
            once the follow-up has gone out ("Followed up"), so the Contacted
            column reads at a glance: amber = owes a nudge, green = nudged. */
         .kc-outreach.followup { border-color: #d97706; color: #b45309; background: #fffbeb; }
+        .kc-outreach.resend { border-color: #dc2626; color: #b91c1c; background: #fef2f2; }
         .kc-outreach.followup:hover { background: #fef3c7; }
 
         /* Secondary actions: + Note and Remove, and NOTHING else, identical on

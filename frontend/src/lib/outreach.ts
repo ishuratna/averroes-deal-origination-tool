@@ -9,7 +9,7 @@
 
 export interface OutreachButtonState {
   state: 'none' | 'drafted' | 'followup' | 'compose';
-  cls: string;      // modifier class: '' | 'drafted' | 'sent'
+  cls: string;      // modifier class: '' | 'drafted' | 'sent' | 'followup' | 'resend'
   label: string;
   title: string;
 }
@@ -28,6 +28,13 @@ export function outreachMode(company: {
   const s = company.status || '';
   // Company stages and investor stages (Committed) alike: the conversation is live.
   if (['Responded', 'Meeting', 'DD', 'Offer', 'Won', 'Committed'].includes(s)) return 'compose';
+  // NOT YET CONTACTED IS A FIRST OUTREACH, WHATEVER THE LOG SAYS (CarePlanner,
+  // 8 Dec 2026). A send that bounced is still a row in email_log, so
+  // sent_count stays 1 after the delivery check has pulled the company back
+  // to Qualified and cleared the dead address. The card then offered "Follow
+  // up" on an email nobody received. The STAGE is the truth here: the
+  // delivery check moved it back precisely because the send did not land.
+  if (['Qualified', 'Identified', 'Researched'].includes(s)) return 'outreach';
   if (company.outreach_sent_at || (company.sent_count ?? 0) > 0) {
     // ONE FOLLOW-UP ONLY (Ishu, 24 Sep 2026): once the nudge has gone, the
     // template is never offered again. Anything further is a deliberate,
@@ -100,8 +107,29 @@ export function outreachButtonState(company: {
   last_reply_at?: string;
   sent_count?: number;
   last_sent_at?: string;
+  delivery_status?: string;
+  bounced_email?: string;
 }): OutreachButtonState {
   const mode = outreachMode(company);
+  // THE SEND FAILED (Ishu, 8 Dec 2026: "is there a way to tag them
+  // differently if they failed? send again?"). The delivery check pulled this
+  // company back to Qualified and stamped why. It must not look like a
+  // company nobody has tried: the card says what happened and that it needs
+  // another go. Only the label, colour and hover change; the click opens the
+  // same first-outreach draft as any Qualified card.
+  const failed = company.status === 'Qualified'
+    && (company.delivery_status === 'bounced' || company.delivery_status === 'not_sent');
+  if (failed) {
+    const bounced = company.delivery_status === 'bounced';
+    return {
+      state: company.outreach_drafted_at ? 'drafted' : 'none',
+      cls: 'resend',
+      label: bounced ? '⚠ Bounced · send again' : '⚠ Not delivered · send again',
+      title: bounced
+        ? `The first email bounced${company.bounced_email ? ` (${company.bounced_email} is dead and has been cleared)` : ''}. Nobody received it. Find a working address, then send the outreach again.`
+        : 'The first email never reached the mailbox: no sent copy exists. Nobody received it. Check the address, then send the outreach again.',
+    };
+  }
   const sentAt = lastSentAt(company);
   if (mode === 'compose') {
     // Contacted, already followed up: say so, and do NOT offer the template
